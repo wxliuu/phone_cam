@@ -9,9 +9,10 @@ android {
         applicationId 'dev.mirror.usbcam'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 4
+        versionName '1.1.2'
     }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -28,7 +29,13 @@ android {
 
 dependencies {
     implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
-    implementation 'com.herohan:UVCAndroid:1.0.13'
+    // 基于官方 1.0.13 AAR，仅重新构建 libuvc 和 libUVCCamera。见 native/README.md。
+    implementation files('libs/uvcandroid-1.0.13-diag.aar')
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.legacy:legacy-support-v4:1.0.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.annotation:annotation:1.8.0'
+    implementation 'cn.hutool:hutool-core:5.8.35'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }

@@ -3,6 +3,8 @@ package dev.mirror.usbcam;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
@@ -22,18 +24,34 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.serenegiant.usb.Size;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity implements TextureView.SurfaceTextureListener {
     private static final int CAMERA_REQUEST = 7;
+    private static final int EXPORT_REQUEST = 8;
+    private final StreamLog streamLog = new StreamLog();
+    private boolean timedOut;
+    private String pendingReport;
+    private AlertDialog diagnostics;
     private final HandlerThread cameraThread = new HandlerThread("UvcPreview");
     private Handler io;
     private CameraSession session;
     private FrameWatch watch;
     private int attempt;
-    private PreviewModes.Preference preference = PreviewModes.Preference.AUTO;
+    private UsbDevice currentDevice;
+    private CameraProfile profile;
+    private List<Size> available = Collections.emptyList();
+    private Size currentMode;
+    private boolean automatic, fallback;
+    private AlertDialog chooser;
     private boolean active, asking, fullscreen, mirror;
     private int rotation;
     private int imageWidth, imageHeight;
@@ -83,29 +101,155 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         expand.setOnClickListener(v -> setFullscreen(true));
         rotate.setOnClickListener(v -> {
             rotation = (rotation + 90) % 360;
+            rememberOrientation();
             fitImage();
         });
         reflect.setOnClickListener(v -> {
             mirror = !mirror;
             reflect.setSelected(mirror);
+            rememberOrientation();
             fitImage();
         });
         findViewById(R.id.help).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(R.string.help).setMessage(R.string.help_body)
                 .setNeutralButton(R.string.settings, (dialog, which) -> settings())
                 .setPositiveButton(android.R.string.ok, null).show());
+        findViewById(R.id.devices).setOnClickListener(v -> {
+            if (session != null) session.listCameras();
+        });
         findViewById(R.id.mode).setOnClickListener(v -> chooseMode());
+        findViewById(R.id.diagnostics).setOnClickListener(v -> showDiagnostics());
         waiting();
     }
 
-    private void chooseMode() {
-        String[] choices = {getString(R.string.automatic), getString(R.string.compatible), getString(R.string.raw)};
-        new AlertDialog.Builder(this).setTitle(R.string.mode)
-                .setSingleChoiceItems(choices, preference.ordinal(), (dialog, which) -> {
+    private void showDiagnostics() {
+        View panel = getLayoutInflater().inflate(R.layout.diagnostics, null);
+        TextView stats = panel.findViewById(R.id.diag_stats);
+        diagnostics = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.diag_title, BuildConfig.VERSION_NAME)).setView(panel)
+                .setNeutralButton(R.string.bulk_compat, null)
+                .setNegativeButton(R.string.diag_close, null)
+                .setPositiveButton(R.string.diag_export, (d, which) -> exportLog()).create();
+        Runnable refresh = new Runnable() {
+            @Override public void run() {
+                String text = streamLog.current();
+                stats.setText(text.isEmpty() ? getString(R.string.diag_empty) : text);
+                refreshBulkButton();
+                stats.postDelayed(this, 1000);
+            }
+        };
+        diagnostics.setOnDismissListener(d -> stats.removeCallbacks(refresh));
+        diagnostics.show();
+        diagnostics.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            if (profile == null || streamLog.isIsochronous()) return;
+            boolean negotiated = !profile.useNegotiatedBulk();
+            profile.setNegotiatedBulk(negotiated);
+            streamLog.event(negotiated ? "切换至 Bulk 协商值" : "切换至 Bulk 兼容 16 KiB");
+            diagnostics.dismiss();
+            restart();
+        });
+        refresh.run();
+    }
+
+    private void refreshBulkButton() {
+        if (diagnostics == null || !diagnostics.isShowing()) return;
+        TextView button = diagnostics.getButton(AlertDialog.BUTTON_NEUTRAL);
+        boolean available = profile != null && !streamLog.isIsochronous();
+        button.setVisibility(available ? View.VISIBLE : View.GONE);
+        if (available) button.setText(profile.useNegotiatedBulk() ? R.string.bulk_compat : R.string.bulk_standard);
+    }
+
+    private void exportLog() {
+        // 打开系统文件选择器会暂停预览，先冻结用户正在查看的诊断记录。
+        pendingReport = streamLog.export();
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain").putExtra(Intent.EXTRA_TITLE,
+                        "PhoneCam-" + BuildConfig.VERSION_NAME + "-" + System.currentTimeMillis() + ".txt");
+        try {
+            startActivityForResult(intent, EXPORT_REQUEST);
+        } catch (ActivityNotFoundException e) {
+            pendingReport = null;
+            Toast.makeText(this, R.string.diag_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != EXPORT_REQUEST) return;
+        String report = pendingReport;
+        pendingReport = null;
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (report == null) {
+            Toast.makeText(this, R.string.diag_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri destination = data.getData();
+        ContentResolver resolver = getContentResolver();
+        new Thread(() -> {
+            try (OutputStream file = resolver.openOutputStream(destination, "wt")) {
+                if (file == null) throw new IOException("Missing output stream");
+                file.write(report.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> Toast.makeText(getApplicationContext(), R.string.diag_failed, Toast.LENGTH_LONG).show());
+                return;
+            }
+            runOnUiThread(() -> Toast.makeText(getApplicationContext(), R.string.diag_done, Toast.LENGTH_SHORT).show());
+        }, "ExportUvcLog").start();
+    }
+
+    private void rememberOrientation() {
+        if (profile != null) profile.setOrientation(rotation, mirror);
+    }
+
+    private void closeChooser() {
+        if (chooser != null) chooser.dismiss();
+        chooser = null;
+    }
+
+    void showCameras(List<UsbDevice> devices) {
+        closeChooser();
+        if (devices.isEmpty()) {
+            Toast.makeText(this, R.string.connect_hint, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[devices.size()];
+        for (int i = 0; i < labels.length; i++) {
+            UsbDevice device = devices.get(i);
+            String name = device.getProductName();
+            labels[i] = getString(R.string.camera_name, name == null ? "UVC" : name,
+                    device.getVendorId(), device.getProductId(), device.getDeviceId());
+        }
+        chooser = new AlertDialog.Builder(this).setTitle(R.string.switch_camera)
+                .setSingleChoiceItems(labels, devices.indexOf(currentDevice), (dialog, which) -> {
                     dialog.dismiss();
-                    preference = PreviewModes.Preference.values()[which];
+                    currentDevice = devices.get(which);
                     restart();
                 }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    void bindProfile(CameraProfile profile) {
+        this.profile = profile;
+        refreshBulkButton();
+    }
+
+    void available(List<Size> modes, boolean automatic) {
+        if (profile == null) return;
+        this.available = modes;
+        this.automatic = automatic;
+        rotation = profile.rotation();
+        mirror = profile.mirror();
+        reflect.setSelected(mirror);
+        currentMode = automatic ? null : PreviewModes.find(modes, profile.preferredKey());
+        if (currentMode == null) currentMode = PreviewModes.automatic(modes);
+        findViewById(R.id.mode).setEnabled(currentMode != null);
+    }
+
+    private void chooseMode() {
+        if (available.isEmpty() || currentMode == null) return;
+        closeChooser();
+        chooser = new ModePicker(this, available, currentMode, automatic,
+                requested -> restart(true, requested)).dialog;
+        chooser.show();
     }
 
     private void settings() {
@@ -120,6 +264,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
     @Override protected void onStop() {
         active = false;
+        if (diagnostics != null) diagnostics.dismiss();
         stopSession();
         waiting();
         super.onStop();
@@ -137,6 +282,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     }
 
     private void restart() {
+        restart(false, null);
+    }
+
+    private void restart(boolean overrideMode, Size requested) {
         if (!active || !video.isAvailable()) return;
         stopSession();
         waiting();
@@ -144,11 +293,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             failed(R.string.no_host);
             return;
         }
-        session = new CameraSession(this, io, new Surface(video.getSurfaceTexture()), preference);
+        session = new CameraSession(this, io, new Surface(video.getSurfaceTexture()),
+                currentDevice, overrideMode, requested, streamLog);
         session.start();
     }
 
     void connecting(UsbDevice device, boolean askCamera, boolean askUsb) {
+        currentDevice = device;
         String product = device.getProductName();
         title.setText(product != null && !product.isEmpty() ? product
                 : String.format(Locale.US, "USB  %04X:%04X", device.getVendorId(), device.getProductId()));
@@ -177,6 +328,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     }
 
     void waiting() {
+        closeChooser();
+        bindProfile(null);
+        currentMode = null;
+        available = Collections.emptyList();
+        findViewById(R.id.mode).setEnabled(false);
         title.setText(R.string.app_name);
         showPanel(R.string.offline, R.string.waiting, getString(R.string.connect_hint));
     }
@@ -206,9 +362,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     }
 
     void receiving(Size size, int token, boolean fallback) {
+        currentMode = size;
+        this.fallback = fallback;
         String mode = PreviewModes.describe(size);
         showPanel(R.string.working, fallback ? R.string.fallback : R.string.start_frame, mode);
-        format.setText(mode);
+        format.setText(getString(automatic ? R.string.mode_readout : R.string.locked_readout,
+                PreviewModes.format(size), PreviewModes.resolution(size), size.fps));
         rate.setText("");
         attempt = token;
         imageWidth = size.width;
@@ -222,6 +381,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         video.removeCallbacks(offerRetry);
         video.removeCallbacks(checkStream);
         watch = null;
+        timedOut = false;
         video.setKeepScreenOn(false);
         video.setEnabled(false);
         rotate.setEnabled(false);
@@ -233,18 +393,42 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     private final Runnable checkStream = new Runnable() {
         @Override public void run() {
             if (session == null || watch == null) return;
-            if (watch.expired(SystemClock.uptimeMillis())) {
-                showPanel(R.string.working, R.string.fallback, getString(R.string.stalled));
-                session.timedOut(attempt);
+            if (watch.expired(SystemClock.uptimeMillis(), !automatic)) {
+                boolean wasLive = watch.isLive();
+                streamLog.event(wasLive ? "画面中断" : "启动超时，屏显更新不足 3 次");
+                if (!automatic) {
+                    // 手动档保留采样和取流。来帧后可自行恢复，不切低分辨率。
+                    timedOut = true;
+                    setFullscreen(false);
+                    video.setKeepScreenOn(false);
+                    status.setText(R.string.failed);
+                    readout.setVisibility(View.GONE);
+                    overlay.setVisibility(View.VISIBLE);
+                    heading.setText(R.string.manual_timeout);
+                    message.setText(getString(R.string.manual_retry, PreviewModes.describe(currentMode)));
+                    progress.setVisibility(View.GONE);
+                    retry.setVisibility(View.VISIBLE);
+                    retry.setText(R.string.retry);
+                    return;
+                }
+                showPanel(R.string.working, R.string.fallback, getString(wasLive ? R.string.stalled : R.string.start_frame));
+                session.timedOut(attempt, wasLive);
             } else video.postDelayed(this, 500);
         }
     };
 
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
         if (watch == null) return;
+        long now = SystemClock.uptimeMillis();
+        streamLog.display(now);
         boolean live = watch.isLive();
-        double fps = watch.frame(SystemClock.uptimeMillis());
-        if (!live && watch.isLive()) {
+        double fps = watch.frame(now);
+        if ((!live || timedOut) && watch.isLive()) {
+            if (timedOut) video.postDelayed(checkStream, 500);
+            timedOut = false;
+            streamLog.event("收到画面更新");
+            if (fallback) Toast.makeText(this, getString(R.string.mode_fallback,
+                    PreviewModes.describe(currentMode)), Toast.LENGTH_SHORT).show();
             overlay.setVisibility(View.GONE);
             readout.setVisibility(View.VISIBLE);
             status.setText(R.string.live);

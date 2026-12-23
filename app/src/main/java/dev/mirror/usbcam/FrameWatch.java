@@ -15,6 +15,11 @@ final class FrameWatch {
     boolean isLive() { return frames >= 3; }
 
     boolean expired(long nowMs) {
+        return expired(nowMs, false);
+    }
+
+    boolean expired(long nowMs, boolean locked) {
+        if (locked) return nowMs - (isLive() ? lastFrameMs : startedMs) >= 10000;
         return isLive() ? nowMs - lastFrameMs >= 3500 : nowMs - startedMs >= 4500;
     }
 

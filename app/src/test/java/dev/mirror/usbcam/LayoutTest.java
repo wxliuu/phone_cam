@@ -1,6 +1,7 @@
 package dev.mirror.usbcam;
 
 import static org.junit.Assert.*;
+import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.View;
@@ -18,6 +19,28 @@ import org.robolectric.annotation.GraphicsMode;
 @Config(sdk = 35, qualifiers = "zh-rCN-w360dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class LayoutTest {
+    @Test public void rendersQualityPicker() throws Exception {
+        try (ActivityController<MainActivity> page = Robolectric.buildActivity(MainActivity.class).setup()) {
+            AlertDialog dialog = new ModePicker(page.get(), CameraFixtures.sc532(),
+                    PreviewModes.automatic(CameraFixtures.sc532()), true, choice -> {}).dialog;
+            dialog.show();
+            View panel = dialog.getWindow().getDecorView();
+            panel.measure(View.MeasureSpec.makeMeasureSpec(680, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1440, View.MeasureSpec.AT_MOST));
+            panel.layout(0, 0, panel.getMeasuredWidth(), panel.getMeasuredHeight());
+            Bitmap bitmap = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
+            panel.draw(new Canvas(bitmap));
+            assertTrue(panel.findViewById(R.id.pick_fps).isShown());
+            File out = new File("build/reports/quality.png");
+            out.getParentFile().mkdirs();
+            try (FileOutputStream file = new FileOutputStream(out)) {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, file));
+            } finally {
+                dialog.dismiss();
+            }
+        }
+    }
+
     @Test public void rendersWaitingScreen() throws Exception {
         try (ActivityController<MainActivity> page = Robolectric.buildActivity(MainActivity.class).setup()) {
             View root = page.get().findViewById(R.id.root);

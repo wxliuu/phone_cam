@@ -5,13 +5,10 @@
     <string name="scan">重新检测</string>
     <string name="retry">重新连接</string>
     <string name="help">连接帮助</string>
-    <string name="help_body">1. 使用 USB-C OTG 数据转接头。如手机有 OTG 开关，请先开启。
-
-2. 允许相机权限和 USB 访问权限。若曾拒绝，可到系统应用设置中重新授权。
-
-3. 如无画面，请关闭其他相机应用并重新插拔。频繁断连时可换带独立供电的 USB 集线器。
-
-4. 轻触预览可切换全屏。退出应用会释放相机，画面仅在本机显示。</string>
+    <string name="help_body">1. 开启 OTG，用数据转接头连接相机，允许相机和 USB 访问权限。\n\n2. 点「画质」选择档位并应用，手动锁定后不会自动降档。点「恢复自动」重新启用降档。\n\n3. Bulk 默认使用协商值，上限 1 MiB。遇到兼容性问题可在「诊断」中切换到 16 KiB。切换会重连，并为当前相机保存选择。\n\n4. 点「导出日志」选择保存位置。日志仅含设备型号、参数与统计，不含图像和设备序列号。</string>
+    <string name="devices">设备</string>
+    <string name="switch_camera">选择 USB 相机</string>
+    <string name="camera_name">%1$s · %2$04X:%3$04X · #%4$d</string>
     <string name="settings">应用设置</string>
     <string name="mode">画质</string>
     <string name="rotate">旋转</string>
@@ -32,12 +29,36 @@
     <string name="open_failed">相机打开失败。请关闭其他相机应用，检查转接头和供电后重试。</string>
     <string name="busy">相机正在被占用。请关闭其他相机应用后重试。</string>
     <string name="unsupported">未找到可播放的 MJPEG 或 YUY2 模式。</string>
-    <string name="no_frames">没有收到连续画面。请检查供电，或切换到兼容模式后重试。</string>
+    <string name="no_frames">未收到连续画面。请检查供电，或点「画质」选择较低分辨率重试。</string>
     <string name="start_frame">正在等待画面</string>
     <string name="fallback">正在切换预览模式</string>
     <string name="stalled">画面已中断，正在重新连接。</string>
-    <string name="automatic">自动 · 优先 720p</string>
-    <string name="compatible">兼容 · 优先 640 × 480</string>
-    <string name="raw">原始格式 · 优先 YUY2</string>
+    <string name="automatic">恢复自动</string>
+    <string name="quality_title">预览画质</string>
+    <string name="apply">应用</string>
+    <string name="auto_mode">自动</string>
+    <string name="manual_mode">已锁定</string>
+    <string name="mode_status">%1$s  ·  %2$s</string>
+    <string name="mode_readout">%1$s  %2$s @%3$d</string>
+    <string name="locked_readout">锁定 %1$s %2$s @%3$d</string>
+    <string name="mode_saved">点「应用」锁定格式、分辨率和帧率，黑屏时也不会降档。「恢复自动」允许重新降档。</string>
+    <string name="diagnostics">诊断</string>
+    <string name="diag_title">预览诊断 · %1$s</string>
+    <string name="diag_export">导出日志</string>
+    <string name="diag_done">诊断日志已保存</string>
+    <string name="diag_failed">无法保存日志，请换一个保存位置。</string>
+    <string name="diag_close">关闭</string>
+    <string name="bulk_standard">用协商值</string>
+    <string name="bulk_compat">用 16 KiB</string>
+    <string name="diag_empty">等待视频流。连接相机后即可查看 USB 收包、组帧、解码和画面刷新数据。</string>
+    <string name="manual_timeout">锁定档位下画面超时</string>
+    <string name="manual_retry">%1$s\n点「诊断」查看记录或切换 Bulk 策略。可重新连接，或在「画质」中恢复自动。</string>
+    <string name="manual_rejected">相机未能启动锁定的档位。请查看诊断日志，或在「画质」中恢复自动。</string>
+    <string name="diag_notice">Bulk 默认采用协商值，上限 1 MiB。切换会重连并为当前相机保存。日志每秒采样，保留最近 360 条记录，不含图像和序列号。</string>
+    <string name="mode_fallback">已切换到 %1$s</string>
+    <string name="format_label">视频格式</string>
+    <string name="resolution_label">分辨率</string>
+    <string name="fps_label">目标帧率</string>
+    <string name="fps_value">%1$d fps</string>
     <string name="display_rate">%1$.1f fps</string>
 </resources>

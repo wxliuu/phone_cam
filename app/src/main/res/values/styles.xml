@@ -6,6 +6,13 @@
         <item name="android:colorAccent">#65EFCC</item>
         <item name="android:fontFamily">sans</item>
     </style>
+    <style name="ModeLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">#B2C1D1</item>
+    </style>
     <style name="Control">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">64dp</item>

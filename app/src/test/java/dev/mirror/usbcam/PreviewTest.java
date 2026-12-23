@@ -1,55 +1,115 @@
 package dev.mirror.usbcam;
 
-import static dev.mirror.usbcam.PreviewModes.Preference.*;
+import static dev.mirror.usbcam.CameraFixtures.*;
 import static org.junit.Assert.*;
 import com.serenegiant.usb.Size;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import org.junit.Test;
 
 public class PreviewTest {
-    // USB HD Camera 1E45:8022 在 Windows 主机报告的模式子集。7、5 是 UVC 帧描述符类型。
-    private final List<Size> offered = Arrays.asList(
-            new Size(5, 1280, 720, 10, Arrays.asList(10, 5)),
-            new Size(5, 640, 480, 30, Collections.singletonList(30)),
-            new Size(7, 1280, 720, 30, Collections.singletonList(30)),
-            new Size(7, 640, 480, 30, Collections.singletonList(30)),
-            new Size(7, 320, 240, 30, Collections.singletonList(30)));
-
-    @Test public void prefers720pThenSmallerMjpegThenRaw() {
-        List<Size> modes = PreviewModes.candidates(offered, AUTO);
-        assertEquals(4, modes.size());
-        assertEquals("MJPEG  1280 × 720", PreviewModes.describe(modes.get(0)));
-        assertEquals(30, modes.get(0).fps);
-        assertEquals("MJPEG  640 × 480", PreviewModes.describe(modes.get(1)));
-        assertEquals("YUY2  640 × 480", PreviewModes.describe(modes.get(2)));
+    private static List<String> keys(List<Size> modes) {
+        List<String> keys = new ArrayList<>();
+        for (Size s : modes) keys.add(PreviewModes.key(s));
+        return keys;
     }
 
-    @Test public void compatibilityAndRawOverridePriority() {
-        assertEquals(640, PreviewModes.candidates(offered, COMPATIBLE).get(0).width);
-        assertEquals(5, PreviewModes.candidates(offered, RAW).get(0).type);
+    @Test public void defaultsMatchBothCamerasAndInitialHints() {
+        assertEquals(21, usbHd().size());
+        assertEquals(7, sc532().size());
+        assertEquals("7/1280/720/30", PreviewModes.key(PreviewModes.automatic(usbHd())));
+        assertEquals("7/1920/1080/30", PreviewModes.key(PreviewModes.automatic(sc532())));
+        assertEquals(1280, PreviewModes.initialHint(0x1e45, 0x8022).width);
+        assertEquals(1920, PreviewModes.initialHint(0x1d6b, 0x0104).width);
+        assertEquals(Arrays.asList("7/1280/720/30", "7/640/480/30", "5/640/480/30",
+                "7/320/240/30", "5/320/240/30"), keys(PreviewModes.candidates(usbHd(), null)));
     }
 
-    @Test public void respectsNonstandardModesWithoutDuplicateRetries() {
-        Size only = new Size(5, 848, 480, 15, Arrays.asList(15, 10, 5));
-        List<Size> modes = PreviewModes.candidates(Collections.singletonList(only), AUTO);
-        assertEquals(1, modes.size());
-        assertEquals(15, modes.get(0).fps);
-        assertEquals(848, modes.get(0).width);
+    @Test public void enumeratesEachRateOnlyWhereOffered() {
+        assertNotNull(PreviewModes.find(sc532(), "7/1920/1080/60"));
+        assertNull(PreviewModes.find(sc532(), "7/3840/2160/60"));
+        assertNull(PreviewModes.find(sc532(), "5/640/480/30"));
+        assertNotNull(PreviewModes.find(usbHd(), "5/848/480/10"));
+        assertNull(PreviewModes.find(usbHd(), "5/848/480/30"));
     }
 
-    @Test public void prefersThirtyEvenIfCameraAdvertisesSixty() {
-        Size only = new Size(7, 1280, 720, 60, Arrays.asList(60, 30, 15));
-        assertEquals(30, PreviewModes.candidates(Collections.singletonList(only), AUTO).get(0).fps);
-        assertEquals(60, only.fps);
+    @Test public void prefersLowerFpsBeforeReducingResolution() {
+        assertEquals(Arrays.asList("7/1920/1080/60", "7/1920/1080/30", "7/1280/720/30", "7/640/480/30"),
+                keys(PreviewModes.candidates(sc532(), "7/1920/1080/60")));
+        assertEquals(Arrays.asList("7/3840/2160/30", "7/1920/1080/30", "7/1280/720/30", "7/640/480/30"),
+                keys(PreviewModes.candidates(sc532(), "7/3840/2160/30")));
+    }
+
+    @Test public void eachChoiceLeadsToBoundedSupportedRetries() {
+        for (List<Size> modes : Arrays.asList(usbHd(), sc532())) {
+            for (Size preferred : modes) {
+                List<Size> plan = PreviewModes.candidates(modes, PreviewModes.key(preferred));
+                assertSame(preferred, plan.get(0));
+                assertEquals(plan.size(), new HashSet<>(keys(plan)).size());
+                assertTrue(plan.size() <= 8);
+                for (Size m : plan) {
+                    assertTrue(modes.contains(m));
+                    assertTrue(PreviewModes.area(m) <= PreviewModes.area(preferred));
+                }
+            }
+        }
+    }
+
+    @Test public void staleProfileFallsBackToAuto() {
+        assertEquals("7/1920/1080/30", PreviewModes.key(PreviewModes.candidates(sc532(), "5/848/480/15").get(0)));
+        assertEquals("7/1280/720/30", PreviewModes.key(PreviewModes.candidates(usbHd(), "broken").get(0)));
+    }
+
+    @Test public void retriesLiveStreamOnceAndStopsAfterLastFallback() {
+        PreviewModes.Attempts attempts = new PreviewModes.Attempts(sc532(), null);
+        assertEquals(1920, attempts.current().width);
+        attempts.advance(true);
+        assertFalse(attempts.isFallback());
+        assertEquals(1920, attempts.current().width);
+        attempts.advance(true);
+        assertTrue(attempts.isFallback());
+        assertEquals(1280, attempts.current().width);
+        attempts.advance(false);
+        assertEquals(640, attempts.current().width);
+        attempts.advance(false);
+        assertNull(attempts.current());
+    }
+
+    @Test public void rejectedLockNeverFallsBackToLowerFrameRate() {
+        PreviewModes.Attempts attempts = new PreviewModes.Attempts(sc532(), "7/1920/1080/60");
+        assertEquals(60, attempts.current().fps);
+        attempts.advance(false);
+        assertNull(attempts.current());
+    }
+
+    @Test public void manualTimeoutDoesNotUseAutoThreshold() {
+        FrameWatch watch = new FrameWatch(0);
+        assertFalse(watch.expired(9999, true));
+        assertTrue(watch.expired(10000, true));
+        for (int i=0; i<3; i++) watch.frame(11000 + i * 100);
+        assertFalse(watch.expired(15000, true));
+        assertTrue(watch.expired(21200, true));
+    }
+
+    @Test public void respectsNonstandardModesAndSkipsDuplicates() {
+        Size only = mode(5, 848, 480, 15, 10, 5);
+        List<Size> modes = PreviewModes.enumerate(Arrays.asList(only, only));
+        assertEquals(3, modes.size());
+        assertEquals(15, PreviewModes.automatic(modes).fps);
+        assertEquals(848, PreviewModes.automatic(modes).width);
+        assertEquals(15, only.fps);
     }
 
     @Test public void invalidOrUnsupportedDescriptorsAreSkipped() {
-        List<Size> modes = PreviewModes.candidates(Arrays.asList(
+        List<Size> modes = PreviewModes.enumerate(Arrays.asList(
                 new Size(7, 0, 480, 30, null), new Size(7, 640, 480, 0, null),
-                new Size(9, 1280, 720, 30, null)), AUTO);
+                new Size(9, 1280, 720, 30, null)));
         assertTrue(modes.isEmpty());
+        assertTrue(PreviewModes.candidates(modes, null).isEmpty());
+        assertEquals(1, PreviewModes.enumerate(Collections.singletonList(new Size(7, 640, 480, 25, null))).size());
     }
 
     @Test public void isolatedBufferDoesNotCountAsLive() {

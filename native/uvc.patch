@@ -1,0 +1,299 @@
+--- a/libuvc/android/jni/Android.mk
++++ b/libuvc/android/jni/Android.mk
+@@ -59,6 +59,7 @@
+ LOCAL_SHARED_LIBRARIES += usb1.0
+ 
+ LOCAL_SRC_FILES := \
++        ../pc_stats.c \
+         src/example.c \
+ 		src/ctrl.c \
+ 		src/ctrl-gen.c \
+--- a/libuvc/src/stream.c
++++ b/libuvc/src/stream.c
+@@ -39,6 +39,7 @@
+ #include "libuvc/libuvc.h"
+ #include "libuvc/libuvc_internal.h"
+ #include "errno.h"
++#include "pc_stats.h"
+ 
+ #ifdef _MSC_VER
+ 
+@@ -310,11 +311,7 @@
+      * libuvc/android/jni/Android.mk) on ROMs/devices where clamping breaks
+      * picky bulk UVC firmware.
+      */
+-    if (!isochronous && ctrl->dwMaxPayloadTransferSize > 16384u) {
+-        UVC_DEBUG("Android: clamp dwMaxPayloadTransferSize %u -> 16384 (bulk/usbfs workaround)\n",
+-                  (unsigned int) ctrl->dwMaxPayloadTransferSize);
+-        ctrl->dwMaxPayloadTransferSize = 16384;
+-    }
++    if (!isochronous) ctrl->dwMaxPayloadTransferSize = pc_bulk_limit(ctrl->dwMaxPayloadTransferSize);
+ #endif
+ }
+ 
+@@ -389,6 +386,8 @@
+ 
+     if (UNLIKELY(err <= 0)) {
+         // when libusb_control_transfer returned error or transfer bytes was zero.
++        pc_inc(PC_BAD_CONTROL);
++        pc_set(PC_LAST_CONTROL, err);
+         if (!err) {
+             UVC_DEBUG("libusb_control_transfer transfered zero length data");
+             err = UVC_ERROR_OTHER;
+@@ -396,6 +395,8 @@
+         return err;
+     }
+     if (err < len) {
++        pc_inc(PC_BAD_CONTROL);
++        pc_set(PC_LAST_CONTROL, err);
+ #if !defined(__LP64__)
+         LOGE("transfered bytes is smaller than data bytes:%d expected %d", err, len);
+ #else
+@@ -416,6 +417,7 @@
+         ctrl->wDelay = SW_TO_SHORT(buf + 16);
+         ctrl->dwMaxVideoFrameSize = DW_TO_INT(buf + 18);
+         ctrl->dwMaxPayloadTransferSize = DW_TO_INT(buf + 22);
++        if (probe && req == UVC_GET_CUR) pc_set(PC_PROBE_BYTES, ctrl->dwMaxPayloadTransferSize);
+ 
+         if (len > 26) {    // len == 34
+             // XXX add to support UVC 1.1
+@@ -830,6 +832,7 @@
+  */
+ void _uvc_swap_buffers(uvc_stream_handle_t *strmh) {
+     uint8_t *tmp_buf;
++    pc_frame(strmh->outbuf, strmh->got_bytes, strmh->frame_format == UVC_FRAME_FORMAT_MJPEG);
+ 
+     pthread_mutex_lock(&strmh->cb_mutex);
+ 
+@@ -901,6 +904,7 @@
+         data_len = payload_len;
+     } else {
+         header_len = payload[0];
++        if (header_len < 2 || header_len > payload_len) pc_inc(PC_BAD_HEADER);
+ 
+         if (header_len > payload_len) {
+             UVC_DEBUG("bogus packet: actual_len=%zd, header_len=%zd\n", payload_len, header_len);
+@@ -920,13 +924,16 @@
+         size_t variable_offset = 2;
+ 
+         header_info = payload[1];
++        if (header_info & UVC_STREAM_EOF) pc_inc(PC_EOF_FLAG);
+ 
+         if (header_info & UVC_STREAM_ERR) {
++            pc_inc(PC_ERR_BIT);
+             UVC_DEBUG("bad packet: error bit set");
+             return;
+         }
+ 
+         if (strmh->fid != (header_info & 1) && strmh->got_bytes != 0) {
++            pc_inc(PC_FID_FLIP);
+             /* The frame ID bit was flipped, but we have image data sitting
+                around from prior transfers. This means the camera didn't send
+                an EOF for the last transfer of the previous frame. */
+@@ -975,8 +982,10 @@
+ //        } else {
+ //            UVC_DEBUG("bad packet: error bit set");
+ //        }
+-        if (LIKELY(strmh->got_bytes + data_len > strmh->cur_ctrl.dwMaxVideoFrameSize))
+-            data_len = strmh->cur_ctrl.dwMaxVideoFrameSize - strmh->got_bytes; /* Avoid overflow. */
++        if (strmh->got_bytes + data_len > strmh->cur_ctrl.dwMaxVideoFrameSize) {
++            pc_inc(PC_TRUNCATED);
++            data_len = strmh->cur_ctrl.dwMaxVideoFrameSize - strmh->got_bytes;
++        }
+         memcpy(strmh->outbuf + strmh->got_bytes, payload + header_len, data_len);
+         strmh->got_bytes += data_len;
+ 
+@@ -1001,9 +1010,19 @@
+ 
+     int resubmit = 1;
+ 
++    if (transfer->status != LIBUSB_TRANSFER_COMPLETED && transfer->status != LIBUSB_TRANSFER_CANCELLED) {
++        pc_inc(PC_ERRORS);
++        pc_set(PC_LAST_USB, transfer->status);
++        if (transfer->status == LIBUSB_TRANSFER_TIMED_OUT) pc_inc(PC_TIMEOUTS);
++    }
+     switch (transfer->status) {
+         case LIBUSB_TRANSFER_COMPLETED:
++            pc_inc(PC_TRANSFERS);
+             if (transfer->num_iso_packets == 0) {
++                if (transfer->actual_length > 0) pc_first(PC_FIRST_USB);
++                else pc_inc(PC_USB_EMPTY);
++                if (transfer->actual_length < transfer->length) pc_inc(PC_SHORT_READ);
++                pc_add(PC_BYTES, transfer->actual_length);
+                 /* This is a bulk mode transfer, so it just has one payload transfer */
+                 _uvc_process_payload(strmh, transfer->buffer, transfer->actual_length);
+             } else {
+@@ -1017,11 +1036,15 @@
+                     pkt = transfer->iso_packet_desc + packet_id;
+ 
+                     if (pkt->status != 0) {
++                        pc_inc(PC_ERRORS);
++                        pc_set(PC_LAST_USB, pkt->status);
+                         UVC_DEBUG("bad packet (isochronous transfer); status: %d", pkt->status);
+                         continue;
+                     }
+ 
+                     pktbuf = libusb_get_iso_packet_buffer_simple(transfer, packet_id);
++                    if (pkt->actual_length > 0) pc_first(PC_FIRST_USB);
++                    pc_add(PC_BYTES, pkt->actual_length);
+ 
+                     _uvc_process_payload(strmh, pktbuf, pkt->actual_length);
+ 
+@@ -1067,6 +1090,8 @@
+         if (strmh->running) {
+             int libusbRet = libusb_submit_transfer(transfer);
+             if (libusbRet < 0) {
++                pc_inc(PC_SUBMIT_ERRORS);
++                pc_set(PC_LAST_USB, libusbRet);
+                 int i;
+                 pthread_mutex_lock(&strmh->cb_mutex);
+ 
+@@ -1322,6 +1347,10 @@
+      * (UVC 1.5: 2.4.3. VideoStreaming Interface) */
+     isochronous = interface->num_altsetting > 1;
+ 
++    pc_set(PC_TRANSPORT, isochronous ? 2 : 1);
++    pc_set(PC_EFFECTIVE_BYTES, ctrl->dwMaxPayloadTransferSize);
++    pc_set(PC_FRAME_MAX, ctrl->dwMaxVideoFrameSize);
++    pc_set(PC_INTERVAL, ctrl->dwFrameInterval);
+     if (isochronous) {
+         /* For isochronous streaming, we choose an appropriate altsetting for the endpoint
+          * and set up several transfers */
+@@ -1441,6 +1470,8 @@
+          transfer_id++) {
+         ret = libusb_submit_transfer(strmh->transfers[transfer_id]);
+         if (ret != UVC_SUCCESS) {
++            pc_inc(PC_SUBMIT_ERRORS);
++            pc_set(PC_LAST_USB, ret);
+             UVC_DEBUG("libusb_submit_transfer failed: %d", ret);
+             break;
+         }
+--- a/UVCCamera/UVCPreview.cpp
++++ b/UVCCamera/UVCPreview.cpp
+@@ -32,6 +32,7 @@
+ 
+ #include "utilbase.h"
+ #include "UVCPreview.h"
++#include "pc_stats.h"
+ #include "libuvc_internal.h"
+ 
+ #define MAX_FRAME 4
+@@ -203,6 +204,7 @@
+             mDeviceHandle, &ctrl,
+             frame_format,
+             width, height, fps);
++    pc_set(PC_SELECT_RC, result);
+ 
+ #if LOCAL_DEBUG
+     uvc_print_stream_ctrl(&ctrl, stderr);
+@@ -466,6 +468,7 @@
+     }
+     pthread_mutex_unlock(&preview_mutex);
+     if (frame) {
++        pc_inc(PC_QUEUE_DROP);
+         recycle_frame(frame);
+     }
+ }
+@@ -503,6 +506,7 @@
+     if (LIKELY(preview)) {
+         uvc_stream_ctrl_t ctrl;
+         result = preview->prepare_preview(&ctrl);
++        pc_set(PC_PROBE_RC, result);
+         if (LIKELY(!result)) {
+             preview->do_preview(&ctrl);
+         }
+@@ -544,6 +548,9 @@
+             frameFormatType = requestFormatType;
+         }
+         frameBytes = frameWidth * frameHeight * (frameFormatType == UVC_VS_FRAME_MJPEG ? 4 : 2);
++        pc_set(PC_W, frameWidth);
++        pc_set(PC_H, frameHeight);
++        pc_set(PC_FORMAT, frameFormatType);
+         previewBytes = frameWidth * frameHeight * PREVIEW_PIXEL_BYTES;
+     } else {
+         LOGE("could not negotiate with camera:err=%d", result);
+@@ -561,6 +568,7 @@
+     uvc_frame_t *frame_mjpeg = NULL;
+     int result = uvc_start_streaming(
+             mDeviceHandle, ctrl, uvc_preview_frame_callback, (void *) this, 0);
++    pc_set(PC_START_RC, result);
+ 
+     if (LIKELY(!result)) {
+         clearPreviewFrame();
+@@ -579,7 +587,17 @@
+                     frame = get_frame(
+                             frame_mjpeg->width * frame_mjpeg->height * PREVIEW_PIXEL_BYTES);
+ //                    c_start = clock();
+-                    result = uvc_mjpeg2rgbx_tj(frame_mjpeg, frame);   // MJPEG => yuyv
++                    const int64_t started_us = pc_now_us();
++                    pc_add(PC_IN_BYTES, frame_mjpeg->data_bytes);
++                    result = frame ? uvc_mjpeg2rgbx_tj(frame_mjpeg, frame) : UVC_ERROR_NO_MEM;
++                    pc_add(PC_DECODE_US, pc_now_us() - started_us);
++                    if (result) {
++                        pc_inc(PC_FAILED);
++                        pc_set(PC_LAST_DECODE, result);
++                    } else {
++                        pc_inc(PC_DECODED);
++                        pc_first(PC_FIRST_DECODE);
++                    }
+ //                    c_end = clock();
+ //                    LOGI("uvc_mjpeg2yuyv time: %f", (double) (c_end - c_start) / CLOCKS_PER_SEC);
+                     if (LIKELY(!result)) {
+@@ -650,7 +668,7 @@
+                 }
+             }
+ 
+-            ANativeWindow_unlockAndPost(*window);
++            result = ANativeWindow_unlockAndPost(*window);
+         } else {
+             result = -1;
+         }
+@@ -666,7 +684,9 @@
+     pthread_mutex_lock(&preview_mutex);
+     {
+         if (LIKELY(*window != NULL)) {
+-            copyToSurface(frame, window);
++            pc_inc(copyToSurface(frame, window) == 0 ? PC_POSTED : PC_POST_FAIL);
++        } else {
++            pc_inc(PC_POST_FAIL);
+         }
+     }
+     pthread_mutex_unlock(&preview_mutex);
+--- a/UVCCamera/ConvertHelper.cpp
++++ b/UVCCamera/ConvertHelper.cpp
+@@ -1,4 +1,5 @@
+ #include "ConvertHelper.h"
++#include "pc_stats.h"
+ 
+ #define THROW(action, message) { \
+   LOGI("ERROR in line %d while %s:\n%s\n", __LINE__, action, message); \
+@@ -42,12 +43,14 @@
+     if (tjDecompressHeader3(tjInstance, jpegBuf, inSize, &_width, &_height,
+                             &inSubsamp, &inColorspace) < 0) {
+         DEBUG_TJ("reading JPEG header failed");
++        pc_inc(PC_HEADER_FAIL);
+         retval = UVC_ERROR_INVALID_PARAM;
+         goto fail;
+     }
+ 
+     if (_width != width || _height != height) {
+         DEBUG_TJ("reading JPEG header error size");
++        pc_inc(PC_SIZE_FAIL);
+         retval = UVC_ERROR_INVALID_PARAM;
+         goto fail;
+     }
+@@ -63,6 +66,7 @@
+     if (tjDecompress2(tjInstance, jpegBuf, inSize, dstBuf, width, 0,
+                       height, pixelFormat, flags) < 0) {
+         DEBUG_TJ("decompressing JPEG image");
++        pc_inc(PC_BODY_FAIL);
+         retval = UVC_ERROR_INVALID_PARAM;
+         goto fail;
+     }
+@@ -342,4 +346,4 @@
+                               out->width, out->height);
+ 
+     return  ret;
+-}
+\ No newline at end of file
++}

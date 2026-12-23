@@ -10,6 +10,10 @@
             android:ellipsize="end" android:text="@string/app_name" android:textColor="#F1F6FB" android:textStyle="bold" android:textSize="17sp" />
         <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="@string/offline" android:textSize="13sp" android:textColor="#A1AFBE" android:accessibilityLiveRegion="polite" />
+        <TextView android:id="@+id/diagnostics" android:layout_width="wrap_content" android:layout_height="48dp"
+            android:minWidth="56dp" android:gravity="center" android:text="@string/diagnostics"
+            android:clickable="true" android:focusable="true" android:textColor="#65EFCC" android:textSize="14sp"
+            android:background="?android:attr/selectableItemBackgroundBorderless" />
         <ImageButton android:id="@+id/help" android:layout_width="48dp" android:layout_height="48dp"
             android:contentDescription="@string/help" android:src="@drawable/ic_help"
             android:background="?android:attr/selectableItemBackgroundBorderless" />
@@ -46,6 +50,7 @@
     </LinearLayout>
     <LinearLayout android:id="@+id/controls" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingTop="4dp" android:paddingBottom="8dp" android:orientation="horizontal">
+        <TextView android:id="@+id/devices" style="@style/Control" android:text="@string/devices" android:drawableTop="@drawable/ic_devices" />
         <TextView android:id="@+id/mode" style="@style/Control" android:text="@string/mode" android:drawableTop="@drawable/ic_mode" />
         <TextView android:id="@+id/rotate" style="@style/Control" android:text="@string/rotate" android:drawableTop="@drawable/ic_rotate" />
         <TextView android:id="@+id/mirror" style="@style/Control" android:text="@string/mirror" android:drawableTop="@drawable/ic_mirror" />

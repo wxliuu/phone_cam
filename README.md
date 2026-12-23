@@ -1,15 +1,34 @@
-# 镜窗 · USB 相机 1.0.0
+# 镜窗 · USB 相机
 
-这款原生安卓应用在手机本地预览 USB UVC 相机。适用于支持 USB Host（OTG）的 Android 6.0 及以上设备。使用标准 USB 主机权限和 UVCAndroid 1.0.13，无需 root，不使用网络、录音和存储权限。仅在前台显示，不会保存或上传画面。
+用 USB-C OTG 转接头把 UVC 相机接到安卓手机上，即可实时查看画面。无需电脑、网络或 Root 权限。应用只在前台预览，不录音、不保存或上传画面。
 
-## 连接
+**[下载 v1.0.0 安卓安装包（APK，约 10 MB）](https://github.com/wxliuu/phone_cam/releases/download/v1.0.0/PhoneCam-1.0.0.apk)** · [发布说明与 SHA-256 校验值](https://github.com/wxliuu/phone_cam/releases/tag/v1.0.0)
 
-1. 将 PhoneCam-1.0.0.apk 复制到手机，通过文件管理器安装。只在系统要求时允许该文件管理器安装应用，安装后可关闭该权限。
+需要支持 USB Host（OTG）的 Android 6.0 及以上手机、一台 UVC 相机和支持数据传输的 OTG 转接头。
+
+## 界面预览
+
+<p align="center">
+  <img src="docs/images/preview.png" width="300" alt="镜窗未连接相机时的界面，提示接入 USB-C OTG 转接头，并提供重新检测按钮">
+</p>
+<p align="center">等待接入相机。连接后若没有弹出授权提示，点「重新检测」。</p>
+
+## 主要功能
+
+- **自动连接**　识别外接 UVC 相机，获得系统授权后开始预览。拔出相机后回到等待界面。
+- **画质选择**　默认优先使用 MJPEG 1280 × 720、30 帧/秒。收不到连续画面时会尝试其他模式，也可手动选择「兼容」或「原始格式」。
+- **画面调整**　点画面切换全屏，点「旋转」顺时针转动 90°，点「镜像」水平翻转。横竖屏切换时保持原始比例。
+- **实时信息**　底栏显示传输格式、所选分辨率和画面实际刷新帧率。预览期间屏幕保持常亮。
+
+## 安装与连接
+
+1. 在手机上下载并打开 [PhoneCam-1.0.0.apk](https://github.com/wxliuu/phone_cam/releases/download/v1.0.0/PhoneCam-1.0.0.apk)。如果系统提示，请允许当前浏览器或文件管理器安装应用，安装后可关闭该权限。
 2. 打开应用。如果手机设置里有 OTG 开关，请开启。用支持数据传输的 USB-C OTG 转接头连接相机。标准 USB-A 插头的相机需要 Type-C 公头转 USB-A 母口。
 3. 根据系统弹窗允许相机权限和 USB 设备访问。部分手机会先询问是否用「镜窗」打开 USB 设备。
-4. 收到连续画面后，底栏显示传输格式、所选分辨率及 TextureView 实际更新频率。点画面进入或退出全屏。旋转每次顺时针 90°，镜像沿屏幕水平方向翻转。
 
-## 设备与排查
+## 真机测试与相机规格
+
+v1.0.0 已在安卓手机上安装并实测通过，连接外接 USB 相机后可以正常查看实时画面。
 
 Windows 上读取的 USB HD Camera（1E45:8022）有 UVC 控制和视频接口，USB 2.0 配置声明最大 500 mA。下表是 USB 描述符中的模式，实际帧率受手机解码、USB 带宽和供电影响。
 
@@ -17,6 +36,8 @@ Windows 上读取的 USB HD Camera（1E45:8022）有 UVC 控制和视频接口�
 | --- | --- | --- |
 | MJPEG | 30 fps | 30 fps |
 | YUY2 | 10 或 5 fps | 30 fps |
+
+## 常见问题
 
 - 一直等待接入时，检查 OTG、数据转接头及相机供电。可用 U 盘先验证手机能否识别 USB 外设。
 - 授权失败时，从右上角的帮助入口打开应用设置，允许相机权限，重新插拔 USB。部分系统还需打开全局相机访问开关。
@@ -32,8 +53,8 @@ Windows 上读取的 USB HD Camera（1E45:8022）有 UVC 控制和视频接口�
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ~~~
 
-如默认仓库访问较慢，可加 -PuseAliyun=true。调试包在 app/build/outputs/apk/debug/app-debug.apk。发布构建运行 .\gradlew.bat :app:assembleRelease 后另行签名。发布签名密钥不在源码包中，更新已安装版本需使用相同签名。首次交付在构建机当前用户的 .android/PhoneCam 目录保存 viewer.p12 和 Windows 用户加密的 pass.dpapi，请妥善保管。
+如默认仓库访问较慢，可加 `-PuseAliyun=true`。调试包在 `app/build/outputs/apk/debug/app-debug.apk`。发布构建运行 `.\gradlew.bat :app:assembleRelease` 后另行签名。发布签名密钥不在源码包中，更新已安装版本需使用相同签名。
 
-单元测试覆盖画质排序、帧率、超时和模拟界面状态。LayoutTest 会输出 app/build/reports/waiting.png。未在目标安卓手机实测 USB 视频流。真机验收时请检查画面是否随相机移动而变化、横竖屏比例、拔插重连、切到后台后返回和权限拒绝后的恢复。
+单元测试覆盖画质排序、帧率、超时和模拟界面状态。`LayoutTest` 会输出等待界面截图 `app/build/reports/waiting.png`。界面显示的帧率按 `TextureView` 更新次数计算。
 
-第三方许可随项目放在 app/src/main/assets/notices 目录。
+本项目使用 UVCAndroid 1.0.13。第三方许可见 [notices](app/src/main/assets/notices)。

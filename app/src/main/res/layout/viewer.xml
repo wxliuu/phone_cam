@@ -1,0 +1,54 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+    <LinearLayout android:id="@+id/header" android:layout_width="match_parent"
+        android:layout_height="54dp" android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="6dp">
+        <ImageView android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_lens"
+            android:importantForAccessibility="no" />
+        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:layout_marginStart="10dp" android:maxLines="1"
+            android:ellipsize="end" android:text="@string/app_name" android:textColor="#F1F6FB" android:textStyle="bold" android:textSize="17sp" />
+        <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/offline" android:textSize="13sp" android:textColor="#A1AFBE" android:accessibilityLiveRegion="polite" />
+        <ImageButton android:id="@+id/help" android:layout_width="48dp" android:layout_height="48dp"
+            android:contentDescription="@string/help" android:src="@drawable/ic_help"
+            android:background="?android:attr/selectableItemBackgroundBorderless" />
+    </LinearLayout>
+    <FrameLayout android:id="@+id/stage" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:background="#000000">
+        <TextureView android:id="@+id/video" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:contentDescription="@string/video" />
+        <ScrollView android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:fillViewport="true" android:background="#0E151E">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:orientation="vertical" android:padding="16dp">
+                <ImageView android:id="@+id/illustration" android:layout_width="168dp" android:layout_height="100dp"
+                    android:src="@drawable/connection" android:importantForAccessibility="no" />
+                <ProgressBar android:id="@+id/progress" android:layout_width="32dp" android:layout_height="32dp"
+                    android:visibility="gone" />
+                <TextView android:id="@+id/heading" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:text="@string/waiting" android:textColor="#F1F6FB" android:textSize="21sp" android:textStyle="bold" />
+                <TextView android:id="@+id/message" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:maxWidth="294dp" android:layout_marginTop="10dp" android:gravity="center" android:lineSpacingExtra="4dp"
+                    android:textColor="#B2C1D1" android:textSize="14sp" android:text="@string/connect_hint" />
+                <Button android:id="@+id/retry" android:layout_width="wrap_content" android:layout_height="48dp"
+                    android:minWidth="144dp" android:layout_marginTop="22dp" android:text="@string/scan"
+                    android:textColor="#08241E" android:background="@drawable/action" android:textStyle="bold" />
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
+    <LinearLayout android:id="@+id/readout" android:layout_width="match_parent" android:layout_height="34dp"
+        android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="18dp" android:visibility="gone">
+        <TextView android:id="@+id/format" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:fontFamily="monospace" android:textSize="12sp" android:textColor="#B2C1D1" />
+        <TextView android:id="@+id/rate" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:fontFamily="monospace" android:textSize="12sp" android:textColor="#65EFCC" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/controls" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="4dp" android:paddingBottom="8dp" android:orientation="horizontal">
+        <TextView android:id="@+id/mode" style="@style/Control" android:text="@string/mode" android:drawableTop="@drawable/ic_mode" />
+        <TextView android:id="@+id/rotate" style="@style/Control" android:text="@string/rotate" android:drawableTop="@drawable/ic_rotate" />
+        <TextView android:id="@+id/mirror" style="@style/Control" android:text="@string/mirror" android:drawableTop="@drawable/ic_mirror" />
+        <TextView android:id="@+id/fullscreen" style="@style/Control" android:text="@string/fullscreen" android:drawableTop="@drawable/ic_fullscreen" />
+    </LinearLayout>
+</LinearLayout>

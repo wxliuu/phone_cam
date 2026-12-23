@@ -1,0 +1,4 @@
+<resources>
+    <!-- UVC 设备可通过 USB 接口类别匹配，包括复合设备。 -->
+    <usb-device class="14" />
+</resources>

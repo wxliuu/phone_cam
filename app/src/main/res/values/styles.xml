@@ -1,0 +1,22 @@
+<resources>
+    <style name="ViewerTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#090E14</item>
+        <item name="android:statusBarColor">#090E14</item>
+        <item name="android:navigationBarColor">#090E14</item>
+        <item name="android:colorAccent">#65EFCC</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <style name="Control">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">64dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:textColor">@color/controls</item>
+        <item name="android:drawablePadding">5dp</item>
+        <item name="android:drawableTint">@color/controls</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+</resources>

@@ -23,6 +23,76 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "zh-rCN-w360dp-h800dp")
 public class DiagnosticTest {
+    @Test public void highSpeedLinkIsReportedEvenForAUsb3DescriptorAndNoVideo() {
+        StreamLog log = new StreamLog();
+        log.connect(0x1d6b, 0x104, true);
+        log.start("1080p", 0);
+        long[] data = new long[COUNT];
+        data[USB_SPEED] = 3;
+        data[BCD_USB] = 0x0300;
+        log.setUsbLink(data);
+        assertTrue(log.current().contains("USB 2.0 · 480 Mb/s"));
+        assertFalse(log.current().contains("USB 3.0"));
+        log.sample(data, 1000, false);
+        assertTrue(log.export().contains("libusb_speed=3 bcdUSB=0x0300"));
+        assertTrue(log.export().contains("USB_SPEED=3 BCD_USB=768"));
+    }
+
+    @Test public void linkSpeedSurvivesSamplingAndRefreshesOnReconnect() {
+        StreamLog log = new StreamLog();
+        log.connect(1, 2, true);
+        log.start("4K", 0);
+        long[] data = new long[COUNT];
+        data[USB_SPEED] = 4;
+        data[BYTES] = 4910000;
+        log.setUsbLink(data);
+        log.sample(data, 1000, false);
+        assertTrue(log.current().contains("USB 3.0 · 5 Gb/s"));
+        assertTrue(log.current().contains("4.910 MB/s"));
+        log.disconnect();
+        assertTrue(log.current().startsWith("上次连接"));
+        log.connect(1, 2, true);
+        log.start("4K", 2000);
+        assertFalse(log.current().contains("5 Gb/s"));
+        data[USB_SPEED] = 3;
+        log.setUsbLink(data);
+        assertTrue(log.current().contains("480 Mb/s"));
+        assertFalse(log.current().contains("上次连接"));
+    }
+
+    @Test public void noGuessFromVersionOrThroughputIfSpeedIsUnavailable() {
+        StreamLog log = new StreamLog();
+        log.connect(1, 2, true);
+        log.start("4K", 0);
+        long[] data = new long[COUNT];
+        data[BCD_USB] = 0x0320;
+        data[BYTES] = 84000000;
+        for (int speed : new int[]{0, -1, 99}) {
+            data[USB_SPEED] = speed;
+            log.setUsbLink(data);
+            log.sample(data, 1000, false);
+            assertTrue(log.current().contains("未知"));
+            assertFalse(log.current().contains("Gb/s"));
+        }
+    }
+
+    @Test public void lowFullAndSuperPlusHaveDistinctLabels() {
+        StreamLog log = new StreamLog();
+        log.connect(1, 2, true);
+        log.start("USB", 0);
+        long[] data = new long[COUNT];
+        data[USB_SPEED] = 1;
+        log.setUsbLink(data);
+        assertTrue(log.current().contains("1.5 Mb/s"));
+        data[USB_SPEED] = 2;
+        log.setUsbLink(data);
+        assertTrue(log.current().contains("12 Mb/s"));
+        data[USB_SPEED] = 5;
+        log.setUsbLink(data);
+        assertTrue(log.current().contains("USB 3.x · SuperSpeedPlus"));
+        assertFalse(log.current().contains("10 Gb/s"));
+    }
+
     @Test public void separateRatesAndResetPerAttempt() {
         StreamLog log = new StreamLog();
         log.connect(0x1d6b, 0x104, false);

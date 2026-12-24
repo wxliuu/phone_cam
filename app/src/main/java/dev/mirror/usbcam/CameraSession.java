@@ -191,6 +191,9 @@ final class CameraSession implements USBMonitor.OnDeviceConnectListener {
                 collecting = true;
                 camera = new UVCCamera(new UVCParam(target, UVCCamera.getRecommendedPlatformQuirks()));
                 int result = camera.open(connection);
+                // 使用 libusb 打开当前相机时已查询的速率，无需再次打开设备或等待首帧。
+                NativeStats.read(counters);
+                log.setUsbLink(counters);
                 if (result != 0) {
                     Log.w(TAG, "UVC open: " + result);
                     log.event("打开失败 rc=" + result);
@@ -273,7 +276,7 @@ final class CameraSession implements USBMonitor.OnDeviceConnectListener {
         if (device == null || !device.equals(selected)) return;
         overrideMode = false;
         selected = null;
-        log.event("设备已断开");
+        log.disconnect();
         ui(owner::waiting);
         releaseConnection();
         findCamera();
@@ -309,6 +312,7 @@ final class CameraSession implements USBMonitor.OnDeviceConnectListener {
         stopped = true;
         io.post(() -> {
             releaseConnection();
+            if (selected != null) log.disconnect();
             if (monitor != null) monitor.destroy();
             surface.release();
         });

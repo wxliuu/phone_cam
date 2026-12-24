@@ -51,7 +51,9 @@ final class NativeStats {
     static final int BAD_CONTROL = 46;
     static final int LAST_CONTROL = 47;
     static final int USB_EMPTY = 48;
-    static final int COUNT = 49;
+    static final int USB_SPEED = 49;
+    static final int BCD_USB = 50;
+    static final int COUNT = 51;
 
     static {
         System.loadLibrary("jpeg-turbo212");

@@ -1,7 +1,7 @@
 UVCAndroid 1.0.13 (shiyinghan, saki and contributors)
 UVCCamera Copyright (c) 2014-2017 saki t_saki@serenegiant.com
 https://github.com/shiyinghan/UVCAndroid
-Apache License 2.0. See Apache2.txt. PhoneCam v1.1.1 modifies libuvc and libUVCCamera to collect transport and decode statistics and select the Bulk payload limit. See native/ in the project sources.
+Apache License 2.0. See Apache2.txt. PhoneCam modifies libuvc and libUVCCamera to report USB link speed, collect transport and decode statistics and select the Bulk payload limit. See native/ in the project sources.
 Native components are distributed as separate shared libraries. Source and build files for the components are available at https://github.com/shiyinghan/UVCAndroid/tree/main/libuvccamera/src/main/jni
 See libusb.txt (LGPL 2.1), libuvc.txt, jpeg.txt, ijg.txt, libyuv.txt and rapidjson.txt for additional notices.
 This software is based in part on the work of the Independent JPEG Group.

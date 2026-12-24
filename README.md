@@ -2,7 +2,7 @@
 
 用 USB-C OTG 转接头把 UVC 相机接到安卓手机上，即可实时查看画面。无需电脑、网络或 Root 权限。应用只在前台预览，不录音、不保存或上传画面。
 
-**[下载 v1.0.0 安卓安装包（APK，约 10 MB）](https://github.com/wxliuu/phone_cam/releases/download/v1.0.0/PhoneCam-1.0.0.apk)** · [发布说明与 SHA-256 校验值](https://github.com/wxliuu/phone_cam/releases/tag/v1.0.0)
+**[下载已发布的安卓安装包（APK）并查看校验值](https://github.com/wxliuu/phone_cam/releases/latest)**
 
 需要支持 USB Host（OTG）的 Android 6.0 及以上手机、一台 UVC 相机和支持数据传输的 OTG 转接头。
 
@@ -13,9 +13,11 @@
 </p>
 <p align="center">等待接入相机。连接后若没有弹出授权提示，点「重新检测」。</p>
 
-## v1.1.2 本地测试版
+## v1.1.3 本地测试版
 
-本地安装包 `releases/PhoneCam-1.1.2.apk` 可覆盖同签名的旧版本。上方公开下载链接仍指向 v1.0.0。
+本地安装包 `releases/PhoneCam-1.1.3.apk` 可覆盖同签名的旧版本。
+
+接入相机并授权后，点右上角「诊断」查看「USB 链路」。480 Mb/s 对应 USB 2.0 高速档，5 Gb/s 对应 USB 3.0 超高速档。「接收」一行的 MB/s 表示视频流实际接收量。系统未提供速率时显示「未知」。换线或转接头后重新接入即可重新检测。
 
 Bulk 默认使用设备协商值，上限 1 MiB。右上角「诊断」可切换 16 KiB 兼容模式，查看 USB、组帧、MJPEG 解码和显示统计，或导出日志。切换时重新连接并按相机保存策略，恢复自动画质不会重置此设置。详见 [SC532HS 故障分析和 4K 实测数据](docs/sc532hs-bulk-mjpeg.md)及[诊断字段解释](native/README.md)。
 

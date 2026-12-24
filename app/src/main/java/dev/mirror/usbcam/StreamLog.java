@@ -11,10 +11,13 @@ final class StreamLog {
     private static final int MAX_LINES = 360;
     private static final String[] NAMES = ("BYTES TRANSFERS ERRORS TIMEOUTS SHORT_READ BAD_HEADER ERR_BIT FID_FLIP EOF_FLAG TRUNCATED FRAMES MJPEG COMPLETE BAD_SOI BAD_EOI DECODED FAILED "
             + "HEADER_FAIL SIZE_FAIL BODY_FAIL QUEUE_DROP POSTED POST_FAIL TRANSPORT PROBE_BYTES EFFECTIVE_BYTES FRAME_MAX INTERVAL W H FORMAT START_RC PROBE_RC "
-            + "LAST_USB SUBMIT_ERRORS FIRST_USB FIRST_FRAME FIRST_DECODE DECODE_US LAST_DECODE SELECT_RC IN_BYTES LAST_SIZE MAX_SIZE SAFETY_CAP NEGOTIATED BAD_CONTROL LAST_CONTROL USB_EMPTY").split(" ");
+            + "LAST_USB SUBMIT_ERRORS FIRST_USB FIRST_FRAME FIRST_DECODE DECODE_US LAST_DECODE SELECT_RC IN_BYTES LAST_SIZE MAX_SIZE SAFETY_CAP NEGOTIATED BAD_CONTROL LAST_CONTROL USB_EMPTY "
+            + "USB_SPEED BCD_USB").split(" ");
     private final ArrayDeque<String> records = new ArrayDeque<>();
     private final long[] previous = new long[COUNT];
     private String deviceId = "", bulkPolicy = "", selection = "", lastEvent = "", summary = "";
+    private String usbLink = "";
+    private boolean disconnected;
     private long started, lastSample, displayed, lastDisplayed, firstDisplayMs;
     private int generation;
 
@@ -24,7 +27,8 @@ final class StreamLog {
     }
 
     synchronized void connect(int vid, int pid, boolean negotiated) {
-        selection = summary = "";
+        disconnected = false;
+        selection = summary = usbLink = "";
         previous[TRANSPORT] = 0;
         deviceId = String.format(Locale.US, "%04X:%04X", vid, pid);
         bulkPolicy = negotiated ? "Bulk 协商值" : "Bulk 16 KiB";
@@ -33,14 +37,37 @@ final class StreamLog {
 
     synchronized boolean isIsochronous() { return previous[TRANSPORT] == 2; }
 
+    synchronized void disconnect() {
+        disconnected = true;
+        event("本次连接已结束");
+    }
+
     synchronized void start(String hint, long now) {
         generation++;
         lastSample = started = now;
         displayed = lastDisplayed = firstDisplayMs = 0;
         java.util.Arrays.fill(previous, 0);
         selection = hint;
-        summary = "";
+        summary = usbLink = "";
         event("打开相机，初始请求 " + hint);
+    }
+
+    // 对应 libusb_speed 的枚举值。bcdUSB 是设备描述符中的协议版本，不能用于推断协商速率。
+    private static String speedLabel(int speed) {
+        switch (speed) {
+            case 1: return "Low-Speed · 1.5 Mb/s";
+            case 2: return "Full-Speed · 12 Mb/s";
+            case 3: return "USB 2.0 · 480 Mb/s";
+            case 4: return "USB 3.0 · 5 Gb/s";
+            case 5: return "USB 3.x · SuperSpeedPlus";
+            default: return "未知（系统未提供速率）";
+        }
+    }
+
+    synchronized void setUsbLink(long[] values) {
+        usbLink = speedLabel((int) values[USB_SPEED]);
+        record(SystemClock.uptimeMillis(), String.format(Locale.US,
+                "USB 链路 %s | libusb_speed=%d bcdUSB=0x%04X", usbLink, values[USB_SPEED], values[BCD_USB]));
     }
 
     synchronized void request(String mode) {
@@ -85,7 +112,7 @@ final class StreamLog {
         if (!end || dt >= 500 || summary.isEmpty()) {
             summary = String.format(Locale.US,
                     "%s · 协商 %s\n载荷上报 / 生效  %d / %d B%s\n"
-                    + "USB  %.3f MB/s · 错误 %d · 超时 %d\n组帧  %.1f fps · 头异常 %d · ERR %d\n"
+                    + "接收 %.3f MB/s · 错误 %d · 超时 %d\n组帧  %.1f fps · 头异常 %d · ERR %d\n"
                     + "FID 换帧 / 截断  %d / %d\n%s\n送显 / 失败  %d / %d · 队列丢帧 %d\n"
                     + "屏幕更新  %.1f fps\n首次收包 / 组帧 / 解码 (ms)\n%s / %s / %s",
                     link(data[TRANSPORT]), actual, data[PROBE_BYTES], data[EFFECTIVE_BYTES],
@@ -107,7 +134,9 @@ final class StreamLog {
     synchronized String current() {
         if (generation == 0) return lastEvent;
         String device = deviceId + "  ·  " + (isIsochronous() ? "ISO" : bulkPolicy);
-        return device + "\n" + selection + "\n" + lastEvent + "\n\n" + summary;
+        String connection = usbLink.isEmpty() ? "" : "\nUSB 链路  " + usbLink;
+        return (disconnected ? "上次连接  " : "") + device + connection
+                + "\n" + selection + "\n" + lastEvent + "\n\n" + summary;
     }
 
     synchronized String export() {
@@ -116,6 +145,7 @@ final class StreamLog {
                 .append(" | ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(" | ").append(Build.HARDWARE).append('\n')
                 .append("uptime_ms #attempt | counters are cumulative per attempt, rates per dt_ms\n")
+                .append("USB_SPEED (libusb): 0=unknown 1=Low 2=Full 3=High 4=Super 5=SuperPlus. BCD_USB=descriptor (decimal).\n")
                 .append("FIRST_USB, FIRST_FRAME, FIRST_DECODE, DECODE_US in us. INTERVAL in 100 ns. 0 time = unavailable.\n")
                 .append("TRANSPORT 1=Bulk 2=ISO, NEGOTIATED 0=16KiB 1=device, FORMAT 7=MJPEG 5=YUY2.\n")
                 .append("FRAMES=assembled, COMPLETE=SOI+EOI present, DECODED=JPEG success. SHORT_READ can be normal.\n")

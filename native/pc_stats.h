@@ -57,6 +57,8 @@ enum pc_index {
     PC_BAD_CONTROL = 46,
     PC_LAST_CONTROL = 47,
     PC_USB_EMPTY = 48,
+    PC_USB_SPEED = 49,
+    PC_BCD_USB = 50,
     PC_COUNT
 };
 extern int64_t pc_values[PC_COUNT];

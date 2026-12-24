@@ -2,6 +2,20 @@
 
 常规构建直接使用 `app/libs/uvcandroid-1.0.13-diag.aar`，无需 NDK。它保留官方 AAR 的 Java 类、资源、libusb、libjpeg-turbo 和 libyuv，替换了 libuvc.so 与 libUVCCamera.so。修改点见 uvc.patch。pc_stats.c 的 JNI 计数器由各次预览独占，Java 每秒读取一次。修改下标时需同步 pc_stats.h、NativeStats.java、StreamLog.java。
 
+## USB 链路速率（v1.1.3 起）
+
+每次打开 UVC 设备时，在 `uvc_open_internal` 内读取 `libusb_get_device_speed`。安卓 USB 文件描述符由 libusb 的 Linux 后端通过 `USBDEVFS_GET_SPEED` 查询，应用复用查询结果，无需额外权限。设备断开时界面标注「上次连接」，重连后使用新的链路信息。
+
+| TXT 字段 USB_SPEED | 链路速率等级 | 诊断含义 |
+| --- | --- | --- |
+| 0 或未识别的值 | 未知 | 当前内核或驱动未提供可识别的结果 |
+| 1 / 2 | Low-Speed / Full-Speed | 1.5 / 12 Mb/s |
+| 3 | High-Speed | USB 2.0 速率档，480 Mb/s |
+| 4 | SuperSpeed | USB 3.0 速率档，5 Gb/s，也称 USB 3.2 Gen 1×1 |
+| 5 | SuperSpeedPlus | USB 3.x 更高速率档，当前库无法细分 10 和 20 Gb/s |
+
+USB_SPEED 使用 libusb 的枚举编号。BCD_USB 为设备描述符 bcdUSB 字段的十进制原值，打开设备时另记十六进制形式。它只描述设备声明的规范版本。界面显示的速率等级不代表手机接口或转接头的最高能力，也不等同于视频每秒传输的字节数。未知时不根据描述符、分辨率或 MB/s 猜测速率。
+
 ## SC532HS 对照测试
 
 1. 用本地签名 APK 覆盖安装。在同一台手机上固定相机、线缆及拍摄场景，点「画质」，选择 MJPEG、1920 × 1080、30 fps，然后点「应用」。手动锁定即刻记忆，超时后停止自动降档，但仍保留采样和接收。点「恢复自动」取消锁定。

@@ -8,6 +8,23 @@
          src/example.c \
  		src/ctrl.c \
  		src/ctrl-gen.c \
+--- a/libuvc/src/device.c
++++ b/libuvc/src/device.c
+@@ -40 +40,2 @@
+-#include "libuvc/libuvc_internal.h"
++#include "libuvc/libuvc_internal.h"
++#include "pc_stats.h"
+@@ -347 +348,2 @@
+-  uvc_ref_device(dev);
++  uvc_ref_device(dev);
++  pc_set(PC_USB_SPEED, libusb_get_device_speed(dev->usb_dev));
+@@ -363,2 +365,4 @@
+-  libusb_get_device_descriptor(dev->usb_dev, &desc);
+-  internal_devh->is_isight = (desc.idVendor == 0x05ac && desc.idProduct == 0x8501);
++  if (libusb_get_device_descriptor(dev->usb_dev, &desc) == LIBUSB_SUCCESS) {
++    pc_set(PC_BCD_USB, desc.bcdUSB);
++    internal_devh->is_isight = (desc.idVendor == 0x05ac && desc.idProduct == 0x8501);
++  }
 --- a/libuvc/src/stream.c
 +++ b/libuvc/src/stream.c
 @@ -39,6 +39,7 @@
